@@ -73,6 +73,7 @@ fun SettingsScreen(
     onSelectWallpaperMode: (WallpaperMode) -> Unit,
     onPickCustomWallpaper: () -> Unit,
     onPickInstallerExe: () -> Unit,
+    onPickInstalledFolder: () -> Unit,
     onPickLoaderExe: () -> Unit,
     onConvertTo32Bit: () -> Unit,
     onCleanupCaches: () -> Unit,
@@ -289,6 +290,16 @@ fun SettingsScreen(
                     ) {
                         Text(stringResource(R.string.step2_add_helper), maxLines = 1, softWrap = false)
                     }
+                }
+
+                OutlinedButton(
+                    onClick = onPickInstalledFolder,
+                    enabled = canEditFiles,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.folder_import_action)) }
+                if (session.status == io.github.trespssr.vagwine.model.SessionStatus.ERROR) {
+                    Text(session.statusMessage, color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall)
                 }
 
                 HorizontalDivider()

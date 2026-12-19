@@ -244,4 +244,12 @@
     <string name="usb_session_lost_detail">The active USB cable was disconnected. Stop the diagnostic session and launch it again.</string>
     <string name="usb_session_lost_short">USB: restart required</string>
     <string name="usb_no_active_bridge">USB: no active bridge</string>
+    <string name="folder_import_action">Import installed folder</string>
+    <string name="folder_import_hint">Choose the folder containing VCDS.exe (not the installer).</string>
+    <string name="folder_import_title">Import installed software</string>
+    <string name="folder_import_confirm">Only import software you are licensed to use. The existing app folder will be backed up before replacement. Known loader tools will not be imported. The imported program will not run automatically.</string>
+    <string name="folder_picker_unavailable">Folder picker unavailable on this device.</string>
+    <string name="folder_import_progress">Importing software files: %1$d</string>
+    <string name="folder_import_success">Imported %1$d files successfully.</string>
+    <string name="folder_import_failed">Folder import failed: %1$s</string>
 </resources>

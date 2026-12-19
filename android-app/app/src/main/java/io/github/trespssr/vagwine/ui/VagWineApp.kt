@@ -24,6 +24,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -110,6 +112,39 @@ fun VagWineApp(viewModel: VagWineViewModel = viewModel()) {
         } else {
             handleSafOpenCancel(LocalPickerKind.INSTALLER_EXE)
         }
+    }
+
+    var selectedInstalledFolder by rememberSaveable { mutableStateOf<String?>(null) }
+    val folderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri: Uri? ->
+        selectedInstalledFolder = uri?.toString()
+    }
+    val folderPickerError = stringResource(R.string.folder_picker_unavailable)
+    fun launchInstalledFolderPicker() {
+        try {
+            folderPicker.launch(null)
+        } catch (_: ActivityNotFoundException) {
+            viewModel.reportPickerUnavailable(folderPickerError)
+        }
+    }
+    selectedInstalledFolder?.let { selected ->
+        AlertDialog(
+            onDismissRequest = { selectedInstalledFolder = null },
+            title = { Text(stringResource(R.string.folder_import_title)) },
+            text = { Text(stringResource(R.string.folder_import_confirm)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    selectedInstalledFolder = null
+                    viewModel.importInstalledFolder(Uri.parse(selected))
+                }) { Text(stringResource(R.string.folder_import_action)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { selectedInstalledFolder = null }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
     }
 
     val loaderPicker = rememberLauncherForActivityResult(
@@ -264,6 +299,7 @@ fun VagWineApp(viewModel: VagWineViewModel = viewModel()) {
                 onBootstrapRuntime = viewModel::bootstrapNonRootRuntime,
                 onSelectMode = viewModel::setLaunchMode,
                 onPickInstallerExe = { launchPicker(LocalPickerKind.INSTALLER_EXE) },
+                onPickInstalledFolder = ::launchInstalledFolderPicker,
                 onPickLoaderExe = { launchPicker(LocalPickerKind.LOADER_EXE) },
                 onConvertTo32Bit = onSwitch32Bit,
                 onLaunch = { viewModel.launchSession(context) },
@@ -289,6 +325,7 @@ fun VagWineApp(viewModel: VagWineViewModel = viewModel()) {
                 },
                 onPickCustomWallpaper = { launchPicker(LocalPickerKind.WALLPAPER_IMAGE) },
                 onPickInstallerExe = { launchPicker(LocalPickerKind.INSTALLER_EXE) },
+                onPickInstalledFolder = ::launchInstalledFolderPicker,
                 onPickLoaderExe = { launchPicker(LocalPickerKind.LOADER_EXE) },
                 onConvertTo32Bit = onSwitch32Bit,
                 onCleanupCaches = viewModel::cleanupStorageCaches,
