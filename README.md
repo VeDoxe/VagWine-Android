@@ -118,3 +118,7 @@ Vehicle/adapter test logs (`Logs -> Share`), bug reports, and pull requests are 
 
 - Repository Kotlin, Java, Compose UI, and C shim sources are licensed under the **MIT License** ([`LICENSE`](LICENSE)).
 - Compiled APKs bundle **Termux:X11 (`libXlorie` / `LorieView`)**, licensed under **GPLv3**, so distributed APKs as a whole are licensed under the **GNU General Public License v3.0** ([`COPYING.GPLv3`](COPYING.GPLv3)). See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for component notices.
+
+## USB Lab 1 (experimental fork changes)
+
+See [TEST-USB-FR.md](TEST-USB-FR.md) for the changes, build steps, validation limits and test protocol.

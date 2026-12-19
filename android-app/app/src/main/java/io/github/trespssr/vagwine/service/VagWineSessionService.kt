@@ -32,6 +32,8 @@ import io.github.trespssr.vagwine.core.SixStageProbeRunner
 import io.github.trespssr.vagwine.core.WineLocaleManager
 import io.github.trespssr.vagwine.model.AppSettings
 import io.github.trespssr.vagwine.model.CableType
+import io.github.trespssr.vagwine.model.BannerSeverity
+import io.github.trespssr.vagwine.model.DiagnosticBanner
 import io.github.trespssr.vagwine.model.LaunchMode
 import io.github.trespssr.vagwine.model.SessionState
 import io.github.trespssr.vagwine.model.SessionStatus
@@ -280,6 +282,7 @@ class VagWineSessionService : Service() {
 
             val usbDevices = androidUsbTransport.findMatchingUsbDevices()
             var ftdiBrokerPort: Int? = null
+            val activeUsbDevices = mutableListOf<UsbDevice>()
             for (dev in usbDevices) {
                 if (!androidUsbTransport.hasPermission(dev)) {
                     val granted = UsbPermissionHelper.ensurePermission(this, dev)
@@ -301,6 +304,7 @@ class VagWineSessionService : Service() {
                     if (hid.start(this, dev, hidSockPath, settings.diagnosticPreset) { LogRepository.append("usb", it) }) {
                         hidTransport = hid
                         hidActive = true
+                        activeUsbDevices.add(dev)
                     }
                 } else if (isFtdi && !ftdiActive) {
                     if (CableCatalog.isDirectFtdiD2xx(dev.vendorId, dev.productId)) {
@@ -312,12 +316,14 @@ class VagWineSessionService : Service() {
                             ftdiBrokerPort = port
                             ftdiSessionTokenHex = token.joinToString("") { "%02x".format(it) }
                             ftdiActive = true
+                            activeUsbDevices.add(dev)
                         }
                     } else {
                         val ftdi = FtdiPtyUsbTransport()
                         if (ftdi.start(this, dev, winePrefixHost.absolutePath, settings.diagnosticPreset) { LogRepository.append("usb", it) }) {
                             ftdiTransport = ftdi
                             ftdiActive = true
+                            activeUsbDevices.add(dev)
                         }
                     }
                 }
@@ -344,8 +350,15 @@ class VagWineSessionService : Service() {
             updateNotification("${effectiveMode.title} active on :${x11Session.displayNumber}")
             EmbeddedX11Runtime.persistGeometryPreset(this, settings.geometryPreset)
             EmbeddedX11Runtime.persistWallpaperConfig(this, settings.wallpaperMode)
-            publishUsbBanner(usbDevices)
-            registerUsbHotplugReceiver(gen, settings)
+            val usbGuard = UsbSessionGuard(activeUsbDevices.map { it.deviceName }.toSet())
+            publishUsbBanner(activeUsbDevices)
+            registerUsbHotplugReceiver(gen, usbGuard)
+            // Check for detach during display startup, before handing control to Wine.
+            handleUsbHotplugEvent(gen, usbGuard, null)
+            if (usbGuard.isLost) {
+                updateStateError("USB disconnected during startup. Reconnect and launch a new session.")
+                return
+            }
             runCatching { x11Host.bringToForeground(this) }
 
             val outcome = engine.launchTargetApp(
@@ -598,84 +611,47 @@ class VagWineSessionService : Service() {
         }
     }
 
-    private suspend fun handleUsbHotplugEvent(gen: Long, action: String, settings: AppSettings) {
-        if (serviceDestroyed || userRequestedStop.get() || sessionGen.get() != gen) {
-            return
-        }
-        val currentDevices = androidUsbTransport.findMatchingUsbDevices()
-        if (action == UsbManager.ACTION_USB_DEVICE_DETACHED) {
-            if (userRequestedStop.get() || sessionGen.get() != gen) return
-            LogRepository.append("usb", "USB cable detached during active session")
-            if (currentDevices.none { dev ->
-                    val spec = CableCatalog.lookup(dev.vendorId, dev.productId)
-                    !AndroidUsbManagerTransport.isHidDevice(dev, spec) && spec?.type == CableType.FTDI_SERIAL
-                }
-            ) {
-                ftdiD2xxBroker?.onDeviceDetached { LogRepository.append("usb", it) }
-                ftdiTransport?.onDeviceDetached { LogRepository.append("usb", it) }
-            }
-            if (currentDevices.none { dev ->
-                    AndroidUsbManagerTransport.isHidDevice(dev, CableCatalog.lookup(dev.vendorId, dev.productId))
-                }
-            ) {
-                hidTransport?.onDeviceDetached { LogRepository.append("usb", it) }
-            }
-            _sessionState.update {
-                it.copy(statusMessage = "Cable detached during active session")
-            }
-            if (!userRequestedStop.get() && sessionGen.get() == gen) {
-                publishUsbBanner(currentDevices)
-            }
-            return
-        }
+    private suspend fun handleUsbHotplugEvent(
+        gen: Long,
+        guard: UsbSessionGuard,
+        detachedDeviceName: String?,
+    ) = teardownMutex.withLock {
+        if (serviceDestroyed || userRequestedStop.get() || sessionGen.get() != gen) return@withLock
+        val present = androidUsbTransport.findMatchingUsbDevices().map { it.deviceName }.toSet()
+        if (!guard.observe(present, detachedDeviceName)) return@withLock
 
-        if (action == UsbManager.ACTION_USB_DEVICE_ATTACHED) {
-            var reattachedFtdi = false
-            var reattachedHid = false
-            for (dev in currentDevices) {
-                if (!androidUsbTransport.hasPermission(dev)) {
-                    val granted = UsbPermissionHelper.ensurePermission(this, dev)
-                    LogRepository.append(
-                        "usb",
-                        "Hotplug USB permission %04x:%04x -> %s".format(
-                            dev.vendorId,
-                            dev.productId,
-                            if (granted) "GRANTED" else "DENIED",
-                        ),
-                    )
-                    if (!granted) continue
-                }
-                val spec = CableCatalog.lookup(dev.vendorId, dev.productId)
-                val isHid = AndroidUsbManagerTransport.isHidDevice(dev, spec)
-                val isFtdi = !isHid && spec?.type == CableType.FTDI_SERIAL
-                if (isHid && !reattachedHid && hidTransport != null) {
-                    reattachedHid = hidTransport?.reattachDevice(this, dev, settings.diagnosticPreset) {
-                        LogRepository.append("usb", it)
-                    } == true
-                } else if (isFtdi && !reattachedFtdi) {
-                    if (ftdiD2xxBroker != null && CableCatalog.isDirectFtdiD2xx(dev.vendorId, dev.productId)) {
-                        reattachedFtdi = ftdiD2xxBroker?.reattachDevice(this, dev) {
-                            LogRepository.append("usb", it)
-                        } == true
-                    } else if (ftdiTransport != null && !CableCatalog.isDirectFtdiD2xx(dev.vendorId, dev.productId)) {
-                        reattachedFtdi = ftdiTransport?.reattachDevice(this, dev, settings.diagnosticPreset) {
-                            LogRepository.append("usb", it)
-                        } == true
-                    }
-                }
-            }
-            publishUsbBanner(currentDevices)
+        // Once a selected cable is lost, never reconnect a bridge automatically.
+        // Another device can have the same VID/PID; continuing the session could
+        // send queued traffic to the wrong adapter or vehicle.
+        LogRepository.append("usb", "Active USB cable lost; bridges stopped. Restart required.")
+        stopUsbBridges()
+        val message = getString(R.string.usb_session_lost_detail)
+        _sessionState.update {
+            it.copy(
+                statusMessage = message,
+                diagnosticBanners = it.diagnosticBanners + DiagnosticBanner(
+                    code = "USB_SESSION_LOST",
+                    title = getString(R.string.usb_session_lost_title),
+                    detail = message,
+                    severity = BannerSeverity.WARNING,
+                ),
+            )
         }
+        publishUsbStatus(getString(R.string.usb_session_lost_short), false)
+        updateNotification(message)
     }
 
     private fun publishUsbBanner(usbDevices: List<UsbDevice>) {
         val first = usbDevices.firstOrNull()
-        val connected = first != null
         val label = if (first != null) {
             "USB: %04x:%04x".format(first.vendorId, first.productId)
         } else {
-            "USB: none"
+            getString(R.string.usb_no_active_bridge)
         }
+        publishUsbStatus(label, first != null)
+    }
+
+    private fun publishUsbStatus(label: String, connected: Boolean) {
         EmbeddedX11Runtime.persistUsbBanner(this, label, connected)
         sendBroadcast(
             Intent(EmbeddedX11Runtime.ACTION_USB_STATUS_CHANGED)
@@ -695,7 +671,7 @@ class VagWineSessionService : Service() {
         }
     }
 
-    private fun registerUsbHotplugReceiver(gen: Long, settings: AppSettings) {
+    private fun registerUsbHotplugReceiver(gen: Long, guard: UsbSessionGuard) {
         synchronized(receiverLock) {
             if (serviceDestroyed || sessionGen.get() != gen) return
             unregisterUsbHotplugReceiverLocked()
@@ -707,8 +683,17 @@ class VagWineSessionService : Service() {
                     ) {
                         return
                     }
+                    val detachedName = if (action == UsbManager.ACTION_USB_DEVICE_DETACHED) {
+                        val detached = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+                        }
+                        detached?.deviceName
+                    } else null
                     serviceScope.launch {
-                        handleUsbHotplugEvent(gen, action, settings)
+                        handleUsbHotplugEvent(gen, guard, detachedName)
                     }
                 }
             }

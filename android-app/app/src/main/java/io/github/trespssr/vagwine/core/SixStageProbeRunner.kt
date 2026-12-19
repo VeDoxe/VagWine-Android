@@ -27,6 +27,7 @@ object SixStageProbeRunner {
         onLog: (String) -> Unit,
     ): List<ProbeStageResult> {
         val stages = mutableListOf<ProbeStageResult>()
+        onLog("[probe] Device: ${Build.MANUFACTURER} ${Build.MODEL}; Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}); ABI=${Build.SUPPORTED_ABIS.joinToString()}")
         val wineDir = BionicRuntimeBootstrapper.wineDir(context, settings)
         val prefixDir = BionicRuntimeBootstrapper.winePrefixDir(context, settings).apply { mkdirs() }
         val tmpDir = BionicRuntimeBootstrapper.tmpDir(context)
@@ -171,6 +172,7 @@ object SixStageProbeRunner {
         val ftdiD2xx = FtdiD2xxBroker(ByteArray(16).also { SecureRandom().nextBytes(it) })
         var s6Detail = "USB=$cableSummary"
         var s6Ok = false
+        var ftdiPhysicalOk = false
 
         try {
             val ftdiCable = cables.firstOrNull { it.cableType == CableType.FTDI_SERIAL }
@@ -181,7 +183,8 @@ object SixStageProbeRunner {
                     val info = ftdiD2xx.descriptorInfo()
                     val ee0 = ftdiD2xx.readEepromWord(0)
                     ftdiD2xx.stop()
-                    s6Detail = if (port != null && info != null) {
+                    ftdiPhysicalOk = port != null && info != null
+                    s6Detail = if (ftdiPhysicalOk && info != null) {
                         "$s6Detail | FTDI D2XX=OK (chip=${info.chipType} bcd=0x%04x ee0=%s)".format(
                             info.bcdDevice,
                             ee0?.let { "0x%04x".format(it) } ?: "none",
@@ -192,6 +195,7 @@ object SixStageProbeRunner {
                 } else {
                     val ok = ftdi.start(context, ftdiDev, prefixDir.absolutePath, settings.diagnosticPreset, onLog)
                     ftdi.stop()
+                    ftdiPhysicalOk = ok
                     s6Detail = "$s6Detail | FTDI PTY com1=${if (ok) "OK" else "FAIL"}"
                 }
             }
@@ -199,11 +203,13 @@ object SixStageProbeRunner {
             BionicArm64ecEngine.killWineserver(context, settings)
             val hidCable = cables.firstOrNull { it.cableType == CableType.STM32_HID }
             val hidDev = hidCable?.let { androidUsb.findDeviceForCable(it) }
-            val started = if (hidDev != null && androidUsb.hasPermission(hidDev)) {
+            val physicalHid = hidDev != null && androidUsb.hasPermission(hidDev)
+            val started = if (physicalHid && hidDev != null) {
                 hidBroker.start(context, hidDev, hidTestSock, settings.diagnosticPreset, onLog)
             } else {
                 hidBroker.startLoopbackTestServer(hidTestSock, onLog = onLog)
             }
+            s6Detail += if (physicalHid) " | HID source=physical" else " | HID source=loopback (simulated)"
             if (started) {
                 val hidOut = mutableListOf<String>()
                 val hRc = BionicArm64ecEngine.runWineCommandWithDebug(
@@ -217,7 +223,12 @@ object SixStageProbeRunner {
                 )
                 BionicArm64ecEngine.killWineserver(context, settings)
                 val regLine = hidOut.firstOrNull { it.contains("Registered Android USB HID device", ignoreCase = true) }
-                s6Ok = hRc == 0 && regLine != null && sa134Ok
+                val winebusOk = hRc == 0 && regLine != null && sa134Ok
+                s6Ok = UsbProbeVerdict.passes(
+                    winebusOk,
+                    ftdiCable != null, ftdiPhysicalOk,
+                    hidCable != null, physicalHid && started,
+                )
                 s6Detail = if (regLine != null) {
                     "$s6Detail | sa134=$sa134Ok | $regLine"
                 } else {
@@ -230,6 +241,11 @@ object SixStageProbeRunner {
             ftdi.stop()
             ftdiD2xx.stop()
             hidBroker.stop()
+        }
+        s6Detail += if (s6Ok) {
+            " | Physical bridge check passed; ECU communication not verified"
+        } else {
+            " | Physical USB or Wine bus check incomplete; ECU communication not verified"
         }
         stages += ProbeStageResult(6, "USB + Bionic winebus Gate", s6Ok, s6Detail)
         onLog("[probe] Stage 6 (${if (s6Ok) "PASS" else "FAIL"}): $s6Detail")

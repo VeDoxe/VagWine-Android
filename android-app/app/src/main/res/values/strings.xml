@@ -240,4 +240,8 @@
     <string name="picker_grant_storage">Allow Access</string>
     <string name="picker_all_files">All files</string>
     <string name="picker_empty_dir">No matching items in this folder.</string>
+    <string name="usb_session_lost_title">USB connection interrupted</string>
+    <string name="usb_session_lost_detail">The active USB cable was disconnected. Stop the diagnostic session and launch it again.</string>
+    <string name="usb_session_lost_short">USB: restart required</string>
+    <string name="usb_no_active_bridge">USB: no active bridge</string>
 </resources>

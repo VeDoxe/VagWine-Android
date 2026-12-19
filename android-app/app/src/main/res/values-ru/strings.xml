@@ -240,4 +240,8 @@
     <string name="picker_grant_storage">Разрешить</string>
     <string name="picker_all_files">Все файлы</string>
     <string name="picker_empty_dir">В этой папке нет подходящих файлов.</string>
+    <string name="usb_session_lost_title">USB-соединение прервано</string>
+    <string name="usb_session_lost_detail">Активный USB-кабель отключён. Завершите диагностический сеанс и запустите его заново.</string>
+    <string name="usb_session_lost_short">USB: перезапуск</string>
+    <string name="usb_no_active_bridge">USB: нет активного моста</string>
 </resources>

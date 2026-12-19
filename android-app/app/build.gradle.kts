@@ -15,7 +15,7 @@ android {
         @Suppress("ExpiredTargetSdkVersion")
         targetSdk = 28
         versionCode = 17
-        versionName = "0.2.0"
+        versionName = "0.2.0+usb.lab.1"
 
         ndk {
             abiFilters += "arm64-v8a"
