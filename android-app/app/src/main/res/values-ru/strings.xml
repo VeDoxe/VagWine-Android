@@ -244,4 +244,12 @@
     <string name="usb_session_lost_detail">Активный USB-кабель отключён. Завершите диагностический сеанс и запустите его заново.</string>
     <string name="usb_session_lost_short">USB: перезапуск</string>
     <string name="usb_no_active_bridge">USB: нет активного моста</string>
+    <string name="folder_import_action">Импорт установленной папки</string>
+    <string name="folder_import_hint">Выберите папку с VCDS.exe (не установщик).</string>
+    <string name="folder_import_title">Импорт установленной программы</string>
+    <string name="folder_import_confirm">Импортируйте только программы, на использование которых у вас есть лицензия. Существующая папка будет сохранена перед заменой. Известные загрузчики не импортируются. Программа не запускается автоматически.</string>
+    <string name="folder_picker_unavailable">Выбор папки недоступен на этом устройстве.</string>
+    <string name="folder_import_progress">Импорт файлов программы: %1$d</string>
+    <string name="folder_import_success">Успешно импортировано файлов: %1$d.</string>
+    <string name="folder_import_failed">Ошибка импорта папки: %1$s</string>
 </resources>

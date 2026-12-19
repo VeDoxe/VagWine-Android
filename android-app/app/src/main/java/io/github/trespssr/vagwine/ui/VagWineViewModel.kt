@@ -10,12 +10,14 @@ import android.os.Environment
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.trespssr.vagwine.R
 import io.github.trespssr.vagwine.BuildConfig
 import io.github.trespssr.vagwine.core.AppFileImporter
 import io.github.trespssr.vagwine.core.AppFilesBrowser
 import io.github.trespssr.vagwine.core.AppUpdateChecker
 import io.github.trespssr.vagwine.core.BionicRuntimeBootstrapper
 import io.github.trespssr.vagwine.core.CableDetector
+import io.github.trespssr.vagwine.core.InstalledFolderImporter
 import io.github.trespssr.vagwine.core.LogRepository
 import io.github.trespssr.vagwine.core.QuickFolder
 import io.github.trespssr.vagwine.core.RuntimeEngineRegistry
@@ -38,6 +40,7 @@ import io.github.trespssr.vagwine.x11.PrebuiltLorieX11Host
 import java.io.File
 import java.io.OutputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -123,6 +126,7 @@ class VagWineViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun bootstrapNonRootRuntime() {
+        if (importInProgress.get() || sessionState.value.isBusy) return
         if (!bootstrapInProgress.compareAndSet(false, true)) return
         viewModelScope.launch(Dispatchers.IO) {
             val s = _settings.value
@@ -191,6 +195,7 @@ class VagWineViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun launchSession(launcherContext: Context = appContext) {
+        if (importInProgress.get() || bootstrapInProgress.get() || sessionState.value.isBusy) return
         if (!launchInProgress.compareAndSet(false, true)) return
         val currentSettings = _settings.value
         LogRepository.append(
@@ -232,6 +237,7 @@ class VagWineViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun runProbe() {
+        if (importInProgress.get() || bootstrapInProgress.get() || sessionState.value.isBusy) return
         LogRepository.append("ui", "6-stage Probe requested")
         VagWineSessionService.startAction(appContext, VagWineSessionService.ACTION_RUN_PROBE)
     }
@@ -302,6 +308,33 @@ class VagWineViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun importInstalledFolder(uri: Uri) {
+        if (sessionState.value.isBusy || !sessionState.value.nonRootRuntimeReady ||
+            bootstrapInProgress.get() || launchInProgress.get()) return
+        if (!importInProgress.compareAndSet(false, true)) return
+        VagWineSessionService.updateBootstrapProgress(appContext.getString(R.string.folder_import_progress, 0))
+        viewModelScope.launch(Dispatchers.IO) {
+            val s = _settings.value
+            try {
+                val result = InstalledFolderImporter().importFolder(appContext, uri, s) { count ->
+                    VagWineSessionService.updateBootstrapProgress(appContext.getString(R.string.folder_import_progress, count))
+                }
+                LogRepository.append("import", "Imported ${result.count} installed files (${if (result.is64Bit) "64-bit" else "32-bit"}).")
+                result.backup?.let { LogRepository.append("import", "Previous folder backed up: ${it.absolutePath}") }
+                VagWineSessionService.refreshStatusNow(appContext, s)
+                VagWineSessionService.updateStatusMessage(appContext.getString(R.string.folder_import_success, result.count))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LogRepository.append("import", "Folder import failed: ${e.message}")
+                VagWineSessionService.updateStatusError(appContext.getString(R.string.folder_import_failed, e.message ?: ""))
+            } finally {
+                VagWineSessionService.updateBootstrapProgress(null)
+                importInProgress.set(false)
+            }
+        }
+    }
+
     fun launchInstallerExe(fileUri: Uri) {
         if (!importInProgress.compareAndSet(false, true)) return
         viewModelScope.launch(Dispatchers.IO) {
@@ -354,6 +387,7 @@ class VagWineViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun installFromLocalExe(exePath: String) {
+        if (importInProgress.get() || sessionState.value.isBusy) return
         if (exePath.isBlank()) return
         VagWineSessionService.startAction(
             context = appContext,

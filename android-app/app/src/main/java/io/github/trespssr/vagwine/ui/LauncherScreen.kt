@@ -86,6 +86,7 @@ fun LauncherScreen(
     onBootstrapRuntime: () -> Unit,
     onSelectMode: (LaunchMode) -> Unit,
     onPickInstallerExe: () -> Unit,
+    onPickInstalledFolder: () -> Unit,
     onPickLoaderExe: () -> Unit,
     onConvertTo32Bit: () -> Unit,
     onLaunch: () -> Unit,
@@ -192,6 +193,7 @@ fun LauncherScreen(
                 onRefresh = onRefresh,
                 onBootstrapRuntime = onBootstrapRuntime,
                 onPickInstallerExe = onPickInstallerExe,
+                onPickInstalledFolder = onPickInstalledFolder,
                 onPickLoaderExe = onPickLoaderExe,
                 onConvertTo32Bit = onConvertTo32Bit,
             )
@@ -548,6 +550,7 @@ private fun SetupWorkflowView(
     onRefresh: () -> Unit,
     onBootstrapRuntime: () -> Unit,
     onPickInstallerExe: () -> Unit,
+    onPickInstalledFolder: () -> Unit,
     onPickLoaderExe: () -> Unit,
     onConvertTo32Bit: () -> Unit,
 ) {
@@ -686,6 +689,22 @@ private fun SetupWorkflowView(
                 ) {
                     Text(stringResource(R.string.step2_add_helper), maxLines = 1, softWrap = false)
                 }
+            }
+            OutlinedButton(
+                onClick = onPickInstalledFolder,
+                enabled = canEditFiles,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.folder_import_action))
+            }
+            Text(
+                text = stringResource(R.string.folder_import_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (session.status == SessionStatus.ERROR) {
+                Text(session.statusMessage, color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall)
             }
         }
     }

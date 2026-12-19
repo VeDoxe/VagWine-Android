@@ -83,3 +83,20 @@ numéros de série, jetons et chemins sensibles.
 - Pas de test physique ni de garantie de compatibilité Android 17/One UI 9.
 - La reconnexion automatique a volontairement été retirée ; relancer
   la session est nécessaire après une perte de câble.
+
+## USB Lab 2 : importer une installation Windows existante
+- Copier le dossier qui contient VCDS.exe depuis le PC vers un sous-dossier
+  dédié (par exemple Documents/VCDS) dans le stockage interne du téléphone.
+- Mettre à jour l'APK Lab 1 avec l'APK Lab 2 signée avec la même clé de test.
+- Après installation du runtime, choisir Home > Import installed folder
+  (également disponible dans Settings). Sélectionner le dossier exact
+  contenant VCDS.exe, autoriser l'accès et confirmer.
+- Le contenu est copié dans un répertoire temporaire, VCDS.exe est contrôlé
+  au format PE, puis l'installation est déplacée. L'ancienne installation
+  est conservée à part dans drive_c/.vagwine-folder-imports/backups.
+- Les loaders connus et anciens marqueurs de passerelles ne sont pas
+  importés automatiquement. Aucun contournement de licence ou modification
+  d'exécutable n'est prévu. Une installation importée peut dépendre
+  de composants ou paramètres Windows absents du téléphone.
+- En cas d'échec, consulter Logs. Ne pas lancer d'opérations véhicule
+  avant validation du logiciel et du câble sur banc.
